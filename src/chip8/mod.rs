@@ -1,9 +1,14 @@
-mod display;
-mod error;
-mod keypad;
-mod memory;
+pub mod display;
+pub mod error;
+pub mod keypad;
+pub mod memory;
 mod opcodes;
-mod timers;
+pub mod timers;
+
+use display::Display;
+use keypad::Keypad;
+use memory::Memory;
+use timers::Timers;
 
 pub struct Chip8 {
     pub memory: Memory,
