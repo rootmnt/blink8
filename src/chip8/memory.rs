@@ -56,12 +56,22 @@ impl Memory {
             .ok_or(MemoryError::BadAddress)
     }
 
+    pub fn read_slice(&self, addr: u16, len: usize) -> Result<&[u8], MemoryError> {
+        self.mem
+            .get(addr as usize..addr as usize + len)
+            .ok_or(MemoryError::BadAddress)
+    }
+
     pub fn write(&mut self, addr: u16, val: u8) -> Result<(), MemoryError> {
         *self
             .mem
             .get_mut(addr as usize)
             .ok_or(MemoryError::BadAddress)? = val;
         Ok(())
+    }
+
+    pub fn font_addr(&self, digit: u8) -> u16 {
+        FONT_ADDR + ((digit & 0x0F) as u16) * 5
     }
 }
 
