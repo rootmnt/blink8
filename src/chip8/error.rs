@@ -2,6 +2,8 @@
 pub enum Chip8Error {
     Memory(MemoryError),
     UnknownOpcode(u16),
+    StackUnderflow,
+    StackOverflow,
 }
 
 impl From<MemoryError> for Chip8Error {
