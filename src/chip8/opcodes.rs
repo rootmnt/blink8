@@ -1,5 +1,5 @@
-use super::error::Chip8Error;
 use super::Chip8;
+use super::error::Chip8Error;
 
 pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
     let n1 = instruction >> 12;
@@ -10,6 +10,61 @@ pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
     let nnn = instruction & 0xFFF;
 
     match (n1, x, y, n) {
+        (0x0, 0x0, 0xE, 0x0) => cpu.display.clear(),
+        (0x0, 0x0, 0xE, 0xE) => {
+            if let Some(addr) = cpu.stack.pop() {
+                cpu.pc = addr;
+            } else {
+                return Err(Chip8Error::StackUnderflow);
+            }
+        }
+        (0x1, _, _, _) => cpu.pc = nnn,
+        (0x2, _, _, _) => {
+            if cpu.stack.len() >= 16 {
+                return Err(Chip8Error::StackOverflow);
+            }
+            cpu.stack.push(cpu.pc);
+            cpu.pc = nnn;
+        }
+        (0xB, _, _, _) => {
+            if cpu.quacks.jump_uses_vx {
+                cpu.pc = nnn + cpu.v[x] as u16;
+            } else {
+                cpu.pc = nnn + cpu.v[0] as u16;
+            }
+        }
+        (0x3, _, _, _) => {
+            if cpu.v[x] == nn as u8 {
+                cpu.pc += 2;
+            }
+        }
+        (0x4, _, _, _) => {
+            if cpu.v[x] != nn as u8 {
+                cpu.pc += 2;
+            }
+        }
+        (0x5, _, _, 0x0) => {
+            if cpu.v[x] == cpu.v[y] {
+                cpu.pc += 2;
+            }
+        }
+        (0x9, _, _, 0x0) => {
+            if cpu.v[x] != cpu.v[y] {
+                cpu.pc += 2;
+            }
+        }
+        (0x6, _, _, _) => cpu.v[x] = nn as u8,
+        (0x7, _, _, _) => cpu.v[x] = cpu.v[x].wrapping_add(nn as u8),
+        (0x8, _, _, 0x0) => cpu.v[x] = cpu.v[y],
+        (0x8, _, _, 0x1) => cpu.v[x] |= cpu.v[y],
+        (0x8, _, _, 0x2) => cpu.v[x] &= cpu.v[y],
+        (0x8, _, _, 0x3) => cpu.v[x] ^= cpu.v[y],
+        (0x8, _, _, 0x4) => {
+            let (sum, carry) = cpu.v[x].overflowing_add(cpu.v[y]);
+            cpu.v[x] = sum;
+            cpu.v[0xF] = carry as u8;
+        }
+        (0x8, _, _, 0x5) => subtract(cpu, x, y, true),
         (0x8, _, _, 0x6) => shift(cpu, x, y, false),
         (0x8, _, _, 0xE) => shift(cpu, x, y, true),
         (0x8, _, _, 0x7) => subtract(cpu, x, y, false),
@@ -194,7 +249,14 @@ mod tests {
             (c.v[0], c.v[1]) = (1, 2);
             run(&mut c, &[0xA300, 0xF155]);
             assert_eq!(c.memory.read_slice(0x300, 2).unwrap(), [1, 2]);
-            assert_eq!(c.i, if quacks.load_store_inc_i { 0x302 } else { 0x300 });
+            assert_eq!(
+                c.i,
+                if quacks.load_store_inc_i {
+                    0x302
+                } else {
+                    0x300
+                }
+            );
             (c.v[0], c.v[1]) = (0, 0);
             run(&mut c, &[0xA300, 0xF165]);
             assert_eq!((c.v[0], c.v[1]), (1, 2));
@@ -227,6 +289,9 @@ mod tests {
         let mut c = Chip8::new();
         run(&mut c, &[0xC00F]);
         assert!(c.v[0] <= 0x0F);
-        assert_eq!(execute(&mut c, 0x5001), Err(Chip8Error::UnknownOpcode(0x5001)));
+        assert_eq!(
+            execute(&mut c, 0x5001),
+            Err(Chip8Error::UnknownOpcode(0x5001))
+        );
     }
 }
