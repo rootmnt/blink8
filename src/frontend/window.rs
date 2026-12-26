@@ -36,6 +36,14 @@ impl Screen {
         }
     }
 
+    pub fn is_open(&self) -> bool {
+        self.window.is_open()
+    }
+
+    pub fn window(&self) -> &Window {
+        &self.window
+    }
+
     pub fn draw(&mut self, display: &Display) {
         let width = WIDTH * self.scale;
         let height = HEIGHT * self.scale;
