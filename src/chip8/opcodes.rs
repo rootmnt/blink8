@@ -1,17 +1,18 @@
-use chip8::Chip8;
+use super::error::Chip8Error;
+use super::Chip8;
 
 pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
     let n1 = instruction >> 12;
-    let x = (instruction >> 8) & 0xF;
-    let y = (instruction >> 4) & 0xF;
+    let x = usize::from((instruction >> 8) & 0xF);
+    let y = usize::from((instruction >> 4) & 0xF);
     let n = instruction & 0xF;
     let nn = instruction & 0xFF;
     let nnn = instruction & 0xFFF;
 
     match (n1, x, y, n) {
-        (0x8, _, _, 0x6) => shift(cpu, x as usize, y as usize, false),
-        (0x8, _, _, 0xE) => shift(cpu, x as usize, y as usize, true),
-        (0x8, _, _, 0x7) => subtract(cpu, x as usize, y as usize, false),
+        (0x8, _, _, 0x6) => shift(cpu, x, y, false),
+        (0x8, _, _, 0xE) => shift(cpu, x, y, true),
+        (0x8, _, _, 0x7) => subtract(cpu, x, y, false),
         (0xA, _, _, _) => cpu.i = nnn,
         (0xC, _, _, _) => cpu.v[x] = nn as u8 & rand::random::<u8>(),
         (0xD, _, _, _) => {
@@ -42,7 +43,7 @@ pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
         (0xF, _, 0x1, 0x5) => cpu.timers.set_delay_timer(cpu.v[x]),
         (0xF, _, 0x1, 0x8) => cpu.timers.set_sound_timer(cpu.v[x]),
         (0xF, _, 0x1, 0xE) => {
-            if cpu.quack.add_i_overflow {
+            if cpu.quacks.add_i_overflow {
                 cpu.v[0xF] = u8::from(cpu.i.wrapping_add(cpu.v[x] as u16) > 0x0FFF);
             }
             cpu.i = cpu.i.wrapping_add(cpu.v[x] as u16);
@@ -57,7 +58,7 @@ pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
             for i in 0..=x {
                 cpu.memory.write(cpu.i + i as u16, cpu.v[i])?;
             }
-            if cpu.quack.memory_increments_i {
+            if cpu.quacks.load_store_inc_i {
                 cpu.i += (x as u16) + 1;
             }
         }
@@ -65,7 +66,7 @@ pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
             for i in 0..=x {
                 cpu.v[i] = cpu.memory.read(cpu.i + i as u16)?;
             }
-            if cpu.quack.memory_increments_i {
+            if cpu.quacks.load_store_inc_i {
                 cpu.i += (x as u16) + 1;
             }
         }
@@ -90,7 +91,7 @@ fn subtract(cpu: &mut Chip8, x: usize, y: usize, five: bool) {
 }
 
 fn shift(cpu: &mut Chip8, x: usize, y: usize, left: bool) {
-    if cpu.quack.shift_uses_vy {
+    if cpu.quacks.shift_uses_vy {
         cpu.v[x] = cpu.v[y];
     }
 
@@ -105,4 +106,127 @@ fn shift(cpu: &mut Chip8, x: usize, y: usize, left: bool) {
     };
 
     cpu.v[0xF] = flag;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::Quacks;
+    use super::*;
+
+    fn run(c: &mut Chip8, ops: &[u16]) {
+        for &op in ops {
+            execute(c, op).unwrap();
+        }
+    }
+
+    #[test]
+    fn reverse_subtract() {
+        let mut c = Chip8::new();
+        c.v[0] = 1;
+        c.v[1] = 3;
+        run(&mut c, &[0x8017]);
+        assert_eq!((c.v[0], c.v[0xF]), (2, 1));
+    }
+
+    #[test]
+    fn shifts_follow_quacks() {
+        let mut c = Chip8::new();
+        c.v[1] = 0x81;
+        run(&mut c, &[0x8016]);
+        assert_eq!((c.v[0], c.v[0xF]), (0x40, 1));
+        c.quacks = Quacks::modern();
+        c.v[0] = 0x81;
+        run(&mut c, &[0x801E]);
+        assert_eq!((c.v[0], c.v[0xF]), (0x02, 1));
+    }
+
+    #[test]
+    fn set_index() {
+        let mut c = Chip8::new();
+        run(&mut c, &[0xA300]);
+        assert_eq!(c.i, 0x300);
+    }
+
+    #[test]
+    fn keys() {
+        let mut c = Chip8::new();
+        c.v[0] = 7;
+        run(&mut c, &[0xE09E]);
+        assert_eq!(c.pc, 0x200);
+        run(&mut c, &[0xE0A1]);
+        assert_eq!(c.pc, 0x202);
+        run(&mut c, &[0xF10A]);
+        assert_eq!(c.pc, 0x200);
+        c.keypad.set_key(7, true);
+        run(&mut c, &[0xF10A, 0xE09E]);
+        assert_eq!((c.v[1], c.pc), (7, 0x202));
+    }
+
+    #[test]
+    fn index_font_bcd_and_timers() {
+        let mut c = Chip8::new();
+        c.v[0] = 156;
+        run(&mut c, &[0xA300, 0xF033]);
+        assert_eq!(c.memory.read_slice(0x300, 3).unwrap(), [1, 5, 6]);
+        run(&mut c, &[0xF01E]);
+        assert_eq!(c.i, 0x39C);
+        c.v[0] = 10;
+        run(&mut c, &[0xF029]);
+        assert_eq!(c.i, 0x050 + 50);
+        run(&mut c, &[0xF015, 0xF018, 0xF107]);
+        assert_eq!(c.v[1], 10);
+    }
+
+    #[test]
+    fn index_overflow_flag() {
+        let mut c = Chip8::new();
+        c.quacks = Quacks::modern();
+        c.v[0] = 2;
+        run(&mut c, &[0xAFFF, 0xF01E]);
+        assert_eq!((c.i, c.v[0xF]), (0x1001, 1));
+    }
+
+    #[test]
+    fn store_and_load_registers() {
+        for quacks in [Quacks::vip(), Quacks::modern()] {
+            let mut c = Chip8::new();
+            c.quacks = quacks;
+            (c.v[0], c.v[1]) = (1, 2);
+            run(&mut c, &[0xA300, 0xF155]);
+            assert_eq!(c.memory.read_slice(0x300, 2).unwrap(), [1, 2]);
+            assert_eq!(c.i, if quacks.load_store_inc_i { 0x302 } else { 0x300 });
+            (c.v[0], c.v[1]) = (0, 0);
+            run(&mut c, &[0xA300, 0xF165]);
+            assert_eq!((c.v[0], c.v[1]), (1, 2));
+        }
+    }
+
+    #[test]
+    fn draw_and_collision() {
+        let mut c = Chip8::new();
+        c.memory.write(0x300, 0x80).unwrap();
+        run(&mut c, &[0xA300, 0xD011]);
+        assert!(c.display.get_buff()[0]);
+        assert_eq!(c.v[0xF], 0);
+        run(&mut c, &[0xD011]);
+        assert!(!c.display.get_buff()[0]);
+        assert_eq!(c.v[0xF], 1);
+    }
+
+    #[test]
+    fn custom_opcodes() {
+        let mut c = Chip8::new();
+        run(&mut c, &[0x0BEE]);
+        assert!(c.display.get_buff().iter().all(|&p| p));
+        run(&mut c, &[0x00FD]);
+        assert!(c.exit);
+    }
+
+    #[test]
+    fn random_is_masked_and_unknown_is_rejected() {
+        let mut c = Chip8::new();
+        run(&mut c, &[0xC00F]);
+        assert!(c.v[0] <= 0x0F);
+        assert_eq!(execute(&mut c, 0x5001), Err(Chip8Error::UnknownOpcode(0x5001)));
+    }
 }

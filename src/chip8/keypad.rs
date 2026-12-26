@@ -24,3 +24,28 @@ impl Keypad {
             .map(|i| i as u8)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn press_and_release() {
+        let mut k = Keypad::new();
+        assert_eq!(k.get_pressed_key(), None);
+        k.set_key(0xA, true);
+        assert!(k.is_pressed(0xA));
+        assert_eq!(k.get_pressed_key(), Some(0xA));
+        k.set_key(0xA, false);
+        assert!(!k.is_pressed(0xA));
+    }
+
+    #[test]
+    fn out_of_range_keys() {
+        let mut k = Keypad::new();
+        k.set_key(16, true);
+        assert_eq!(k.get_pressed_key(), None);
+        k.set_key(1, true);
+        assert!(k.is_pressed(0x11));
+    }
+}

@@ -6,6 +6,7 @@ mod opcodes;
 pub mod timers;
 
 use display::Display;
+use error::Chip8Error;
 use keypad::Keypad;
 use memory::Memory;
 use timers::Timers;
@@ -50,7 +51,7 @@ pub struct Chip8 {
     pub keypad: Keypad,
     pub timers: Timers,
     pub quacks: Quacks,
-    exit: bool,
+    pub exit: bool,
     v: [u8; 16],
     i: u16,
     pc: u16,
@@ -77,7 +78,28 @@ impl Chip8 {
         let bytes = self.memory.read_slice(self.pc, 2)?;
         self.pc += 2;
         let inst = u16::from_be_bytes([bytes[0], bytes[1]]);
-        opcodes::execute(&mut self, inst);
-        Ok(())
+        opcodes::execute(self, inst)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn step_fetches_and_executes() {
+        let mut c = Chip8::new();
+        c.memory.load_rom(Some(&[0x6A, 0x05])).unwrap();
+        c.step().unwrap();
+        assert_eq!((c.v[0xA], c.pc), (5, 0x202));
+    }
+
+    #[test]
+    fn step_reports_errors() {
+        let mut c = Chip8::new();
+        c.memory.load_rom(Some(&[0xFF, 0xFF])).unwrap();
+        assert_eq!(c.step(), Err(Chip8Error::UnknownOpcode(0xFFFF)));
+        c.pc = 0xFFF;
+        assert!(matches!(c.step(), Err(Chip8Error::Memory(_))));
     }
 }

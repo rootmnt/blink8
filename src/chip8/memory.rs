@@ -28,7 +28,9 @@ pub struct Memory {
 
 impl Memory {
     pub fn new() -> Self {
-        Self { mem: [0; 4096] }
+        let mut mem = [0; 4096];
+        mem[FONT_ADDR..FONT_ADDR + DEFAULT_FONT.len()].copy_from_slice(&DEFAULT_FONT);
+        Self { mem }
     }
 
     pub fn load_font(&mut self, font: Option<&[u8]>) -> Result<(), MemoryError> {
@@ -42,7 +44,7 @@ impl Memory {
 
     pub fn load_rom(&mut self, rom: Option<&[u8]>) -> Result<(), MemoryError> {
         let rom = rom.unwrap_or(&DEFAULT_ROM);
-        self.mem[0x200..]
+        self.mem
             .get_mut(ROM_ADDR..ROM_ADDR + rom.len())
             .ok_or(MemoryError::RomTooLarge)?
             .copy_from_slice(rom);
@@ -71,7 +73,7 @@ impl Memory {
     }
 
     pub fn font_addr(&self, digit: u8) -> u16 {
-        FONT_ADDR + ((digit & 0x0F) as u16) * 5
+        FONT_ADDR as u16 + u16::from(digit & 0x0F) * 5
     }
 }
 
@@ -105,6 +107,20 @@ mod tests {
         let mut m = Memory::new();
         assert_eq!(m.load_rom(Some(&[0; 3584])), Ok(()));
         assert_eq!(m.load_rom(Some(&[0; 3585])), Err(MemoryError::RomTooLarge));
+    }
+
+    #[test]
+    fn font_addr_uses_low_nibble() {
+        let m = Memory::new();
+        assert_eq!(m.font_addr(0x0), 0x050);
+        assert_eq!(m.font_addr(0x1F), 0x050 + 15 * 5);
+    }
+
+    #[test]
+    fn read_slice_bounds() {
+        let m = Memory::new();
+        assert_eq!(m.read_slice(0xFFE, 2).map(|s| s.len()), Ok(2));
+        assert_eq!(m.read_slice(0xFFF, 2), Err(MemoryError::BadAddress));
     }
 
     #[test]
