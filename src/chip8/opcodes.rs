@@ -294,4 +294,113 @@ mod tests {
             Err(Chip8Error::UnknownOpcode(0x5001))
         );
     }
+
+    #[test]
+    fn clear_screen() {
+        let mut c = Chip8::new();
+        c.display.fill();
+        run(&mut c, &[0x00E0]);
+        assert!(c.display.get_buff().iter().all(|&p| !p));
+    }
+
+    #[test]
+    fn jump() {
+        let mut c = Chip8::new();
+        run(&mut c, &[0x1ABC]);
+        assert_eq!(c.pc, 0xABC);
+    }
+
+    #[test]
+    fn call_and_return() {
+        let mut c = Chip8::new();
+        run(&mut c, &[0x2300]);
+        assert_eq!(c.pc, 0x300);
+        run(&mut c, &[0x00EE]);
+        assert_eq!(c.pc, 0x200);
+    }
+
+    #[test]
+    fn stack_errors() {
+        let mut c = Chip8::new();
+        assert_eq!(execute(&mut c, 0x00EE), Err(Chip8Error::StackUnderflow));
+        run(&mut c, &[0x2300; 16]);
+        assert_eq!(execute(&mut c, 0x2300), Err(Chip8Error::StackOverflow));
+    }
+
+    #[test]
+    fn jump_with_offset() {
+        let mut c = Chip8::new();
+        (c.v[0], c.v[3]) = (1, 2);
+        c.quacks.jump_uses_vx = false;
+        run(&mut c, &[0xB300]);
+        assert_eq!(c.pc, 0x301);
+        c.quacks.jump_uses_vx = true;
+        run(&mut c, &[0xB300]);
+        assert_eq!(c.pc, 0x302);
+    }
+
+    #[test]
+    fn skips() {
+        // v0 = 5, v1 = 5, v2 = 6
+        let cases = [
+            (0x3005, true),
+            (0x3006, false),
+            (0x4006, true),
+            (0x4005, false),
+            (0x5010, true),
+            (0x5020, false),
+            (0x9020, true),
+            (0x9010, false),
+        ];
+        for (op, skips) in cases {
+            let mut c = Chip8::new();
+            (c.v[0], c.v[1], c.v[2]) = (5, 5, 6);
+            run(&mut c, &[op]);
+            assert_eq!(c.pc, if skips { 0x202 } else { 0x200 }, "{op:04X}");
+        }
+    }
+
+    #[test]
+    fn load_and_add_immediate() {
+        let mut c = Chip8::new();
+        c.v[0xF] = 7;
+        run(&mut c, &[0x60FF, 0x7002]);
+        assert_eq!((c.v[0], c.v[0xF]), (1, 7));
+    }
+
+    #[test]
+    fn copy_and_logic() {
+        let cases = [
+            (0x8010, 0x0A),
+            (0x8011, 0x0E),
+            (0x8012, 0x08),
+            (0x8013, 0x06),
+        ];
+        for (op, expected) in cases {
+            let mut c = Chip8::new();
+            (c.v[0], c.v[1]) = (0x0C, 0x0A);
+            run(&mut c, &[op]);
+            assert_eq!(c.v[0], expected, "{op:04X}");
+        }
+    }
+
+    #[test]
+    fn add_sets_carry() {
+        for (a, b, sum, carry) in [(1, 2, 3, 0), (0xFF, 2, 1, 1)] {
+            let mut c = Chip8::new();
+            (c.v[0], c.v[1]) = (a, b);
+            run(&mut c, &[0x8014]);
+            assert_eq!((c.v[0], c.v[0xF]), (sum, carry));
+        }
+    }
+
+    #[test]
+    fn subtract_sets_not_borrow() {
+        for (a, b, diff, flag) in [(5, 3, 2, 1), (3, 3, 0, 1), (3, 5, 254, 0)] {
+            let mut c = Chip8::new();
+            (c.v[0], c.v[1]) = (a, b);
+            run(&mut c, &[0x8015]);
+            assert_eq!((c.v[0], c.v[0xF]), (diff, flag));
+        }
+    }
 }
