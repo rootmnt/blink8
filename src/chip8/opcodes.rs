@@ -87,13 +87,17 @@ pub fn execute(cpu: &mut Chip8, instruction: u16) -> Result<(), Chip8Error> {
                 cpu.pc += 2;
             }
         }
-        (0xF, _, 0x0, 0xA) => {
-            if let Some(key) = cpu.keypad.get_pressed_key() {
+        (0xF, _, 0x0, 0xA) => match cpu.waiting_key {
+            Some(key) if !cpu.keypad.is_pressed(key) => {
                 cpu.v[x] = key;
-            } else {
+                cpu.waiting_key = None;
+            }
+            Some(_) => cpu.pc -= 2,
+            None => {
+                cpu.waiting_key = cpu.keypad.get_pressed_key();
                 cpu.pc -= 2;
             }
-        }
+        },
         (0xF, _, 0x0, 0x7) => cpu.v[x] = cpu.timers.get_delay_timer(),
         (0xF, _, 0x1, 0x5) => cpu.timers.set_delay_timer(cpu.v[x]),
         (0xF, _, 0x1, 0x8) => cpu.timers.set_sound_timer(cpu.v[x]),
@@ -213,7 +217,13 @@ mod tests {
         run(&mut c, &[0xF10A]);
         assert_eq!(c.pc, 0x200);
         c.keypad.set_key(7, true);
-        run(&mut c, &[0xF10A, 0xE09E]);
+        c.pc = 0x202;
+        run(&mut c, &[0xF10A]);
+        assert_eq!((c.v[1], c.pc), (0, 0x200));
+
+        c.keypad.set_key(7, false);
+        c.pc = 0x202;
+        run(&mut c, &[0xF10A]);
         assert_eq!((c.v[1], c.pc), (7, 0x202));
     }
 
@@ -402,5 +412,42 @@ mod tests {
             run(&mut c, &[0x8015]);
             assert_eq!((c.v[0], c.v[0xF]), (diff, flag));
         }
+    }
+
+    #[test]
+    fn wait_key_halts_while_timers_run() {
+        let mut c = Chip8::new();
+        c.memory.load_rom(Some(&[0xF1, 0x0A])).unwrap();
+        c.timers.set_delay_timer(5);
+        c.step().unwrap();
+        c.timers.tick();
+        c.step().unwrap();
+        assert_eq!((c.pc, c.timers.get_delay_timer()), (0x200, 4));
+    }
+
+    #[test]
+    fn flag_wins_when_vf_is_destination() {
+        let mut c = Chip8::new();
+        (c.v[0xF], c.v[1]) = (10, 5);
+        run(&mut c, &[0x8F14]);
+        assert_eq!(c.v[0xF], 0);
+    }
+
+    #[test]
+    fn index_add_leaves_vf_alone_without_quirk() {
+        let mut c = Chip8::new();
+        (c.v[0], c.v[0xF]) = (2, 7);
+        run(&mut c, &[0xAFFF, 0xF01E]);
+        assert_eq!((c.i, c.v[0xF]), (0x1001, 7));
+    }
+
+    #[test]
+    fn draw_past_memory_is_an_error() {
+        let mut c = Chip8::new();
+        c.i = 0xFFF;
+        assert!(matches!(
+            execute(&mut c, 0xD012),
+            Err(Chip8Error::Memory(_))
+        ));
     }
 }

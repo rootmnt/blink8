@@ -52,6 +52,7 @@ pub struct Chip8 {
     pub timers: Timers,
     pub quacks: Quacks,
     pub exit: bool,
+    waiting_key: Option<u8>,
     v: [u8; 16],
     i: u16,
     pc: u16,
@@ -67,6 +68,7 @@ impl Chip8 {
             timers: Timers::new(),
             quacks: Quacks::vip(),
             exit: false,
+            waiting_key: None,
             v: [0; 16],
             i: 0,
             pc: 0x200,
@@ -79,6 +81,12 @@ impl Chip8 {
         self.pc += 2;
         let inst = u16::from_be_bytes([bytes[0], bytes[1]]);
         opcodes::execute(self, inst)
+    }
+}
+
+impl Default for Chip8 {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
